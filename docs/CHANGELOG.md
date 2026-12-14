@@ -8,9 +8,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — [SemVer](ht
 
 ## [Unreleased]
 
-### Updated
+### Fixed
 
-- Updated NuGet packages.
+- The package no longer requires the ASP.NET Core shared framework. It declared a reference to
+  `Microsoft.AspNetCore.App` and used nothing from it, which made every application that
+  referenced it depend on the ASP.NET Core runtime.
 
 ## [1.0.14] - 2026-10-25
 
