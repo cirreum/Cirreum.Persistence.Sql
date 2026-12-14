@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — [SemVer](ht
 
 ## [Unreleased]
 
+## [1.0.15] - 2026-12-14
+
 ### Fixed
 
 - The package no longer requires the ASP.NET Core shared framework. It declared a reference to
