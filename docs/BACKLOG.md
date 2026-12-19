@@ -33,3 +33,19 @@ upgrade, a coordinated multi-repo rollout).
   filed only at the top surfaces after every rung it depends on has already shipped.
 
 ## Queued
+
+### `ToResult` puts the database's error text in the result
+
+- **SemVer:** Patch
+- **Trigger:** the next Persistence.Sql release, once `Cirreum.Exceptions` has constructors that take
+  an inner exception. Fix on .NET 10 and carry to the .NET 11 branch.
+- **Noted:** 2026-12-19
+
+`ToResult()` and `ToResult<T>()` use the database's message for a constraint violation. A server sends
+that message to the client as `Detail`, and it can name the table, the constraint and the duplicate
+value. The original exception is also dropped, so logs lose it. The package's own calls are on reads,
+where a constraint violation is unlikely; an application calling either method on a write is exposed.
+
+- Use a general message and keep the original exception as the inner exception.
+- The two overloads disagree on a foreign key violation: `ConflictException` from one and
+  `BadRequestException` from the other. Both are documented, so pick one at the next major.
