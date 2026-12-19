@@ -225,7 +225,7 @@ public static class SqlExceptionExtensions {
 	/// <returns>
 	/// A failed <see cref="Result{T}"/> with an appropriate exception type:
 	/// <see cref="AlreadyExistsException"/> for unique constraint violations,
-	/// <see cref="BadRequestException"/> for foreign key violations,
+	/// <see cref="ConflictException"/> for foreign key violations,
 	/// or the original exception for all other cases.
 	/// </returns>
 	public static Result<T> ToResult<T>(this Exception ex) {
@@ -233,7 +233,7 @@ public static class SqlExceptionExtensions {
 			return Result<T>.Fail(new AlreadyExistsException(UniqueConstraintMessage, ex));
 		}
 		if (ex.IsForeignKeyViolation()) {
-			return Result<T>.Fail(new BadRequestException(ForeignKeyMessage, ex));
+			return Result<T>.Fail(new ConflictException(ForeignKeyMessage, ex));
 		}
 		return Result.Fail<T>(ex);
 	}

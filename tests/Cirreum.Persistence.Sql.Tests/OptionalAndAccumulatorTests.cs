@@ -63,7 +63,7 @@ public sealed class OptionalAndAccumulatorTests {
 
 		// Assert
 		result.IsSuccess.Should().BeTrue();
-		result.Value.IsEmpty.Should().BeTrue();
+		result.Value.IsNone.Should().BeTrue();
 	}
 
 	[Fact]
@@ -149,7 +149,7 @@ public sealed class OptionalAndAccumulatorTests {
 
 		// Assert
 		result.IsSuccess.Should().BeTrue();
-		result.Value.IsEmpty.Should().BeTrue();
+		result.Value.IsNone.Should().BeTrue();
 	}
 
 	#endregion
@@ -171,7 +171,7 @@ public sealed class OptionalAndAccumulatorTests {
 
 		// Assert
 		result.IsSuccess.Should().BeTrue();
-		result.Value.IsEmpty.Should().BeTrue();
+		result.Value.IsNone.Should().BeTrue();
 	}
 
 	[Fact]
@@ -261,7 +261,7 @@ public sealed class OptionalAndAccumulatorTests {
 
 		// Assert
 		result.IsSuccess.Should().BeTrue();
-		result.Value.IsEmpty.Should().BeTrue();
+		result.Value.IsNone.Should().BeTrue();
 	}
 
 	[Fact]
@@ -409,7 +409,7 @@ public sealed class OptionalAndAccumulatorTests {
 		// Assert
 		result.IsSuccess.Should().BeTrue();
 		result.Value.Item1.Name.Should().Be("John");
-		result.Value.Item2.IsEmpty.Should().BeTrue(); // No prefs found
+		result.Value.Item2.IsNone.Should().BeTrue(); // No prefs found
 	}
 
 	[Fact]

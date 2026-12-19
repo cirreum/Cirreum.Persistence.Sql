@@ -4,7 +4,7 @@
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Cirreum.Persistence.Sql.svg?style=flat-square&labelColor=1F1F1F&color=003D8F)](https://www.nuget.org/packages/Cirreum.Persistence.Sql/)
 [![GitHub Release](https://img.shields.io/github/v/release/cirreum/Cirreum.Persistence.Sql?style=flat-square&labelColor=1F1F1F&color=FF3B2E)](https://github.com/cirreum/Cirreum.Persistence.Sql/releases)
 [![License](https://img.shields.io/badge/license-MIT-F2F2F2?style=flat-square&labelColor=1F1F1F)](https://github.com/cirreum/Cirreum.Persistence.Sql/blob/main/LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-10.0-003D8F?style=flat-square&labelColor=1F1F1F)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11.0-003D8F?style=flat-square&labelColor=1F1F1F)](https://dotnet.microsoft.com/)
 
 **Database-agnostic SQL persistence layer for .NET applications**
 
@@ -193,8 +193,8 @@ public async Task<Result<Optional<Order>>> GetLatestOrderAsync(Guid customerId, 
 
 | Method | No rows | One row | Multiple rows |
 |--------|---------|---------|---------------|
-| `GetOptionalAsync` | `Optional.Empty` | `Optional.Some(value)` | **Failure** |
-| `QueryOptionalAsync` | `Optional.Empty` | `Optional.Some(value)` | Returns first row |
+| `GetOptionalAsync` | `Optional.None` | `Optional.Some(value)` | **Failure** |
+| `QueryOptionalAsync` | `Optional.None` | `Optional.Some(value)` | Returns first row |
 
 ```csharp
 var result = await GetUserPrefsAsync(userId, ct);
@@ -313,7 +313,7 @@ public async Task<Result<OrderStats>> GetOrderStatsAsync(CancellationToken ct)
 | Method | Tuple Variants | Mapper Returns | On Null |
 |--------|---------------|----------------|---------|
 | `MultipleGetAsync` | `<T1, T2>`, `<T1, T2, T3>` | `(T1, T2)?` | `NotFound` |
-| `MultipleGetOptionalAsync` | `<T1, T2>`, `<T1, T2, T3>` | `(T1, T2)?` | `Optional.Empty` (success) |
+| `MultipleGetOptionalAsync` | `<T1, T2>`, `<T1, T2, T3>` | `(T1, T2)?` | `Optional.None` (success) |
 
 ## Pagination
 

@@ -34,17 +34,15 @@ upgrade, a coordinated multi-repo rollout).
 
 ## Queued
 
-### Behavior changes for 2.0
+### Check how SQL Server reports a cancelled command
 
-- **SemVer:** Major
-- **Trigger:** the .NET 11 branch, before 2.0.0 GA.
+- **SemVer:** Patch
+- **Trigger:** a test run against a real SQL Server, before 2.0.0 GA.
 - **Noted:** 2026-12-19
 
-- **Foreign key errors.** `ToResult()` returns `ConflictException` and `ToResult<T>()` returns
-  `BadRequestException`. Use `ConflictException` for both.
-- **Cancellation.** `QueryAnyAsync` and most reads throw `OperationCanceledException`; `GetPagedAsync`, the
-  `Multiple*` methods, `ExecuteAsync` and `ExecuteTransactionAsync` return it as a failed result. Always throw.
-- **`GetScalarAsync<int>` on NULL** returns `0`, although the method has an error for a null scalar.
+2.0 throws `OperationCanceledException` when the caller cancels. The SQL Server driver may report a command
+cancelled while it runs as a `SqlException` instead, which would still become a failed result. Only tested
+on SQLite.
 
 ### SQL Server `CHECK` violations are reported as foreign key errors
 

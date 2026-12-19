@@ -39,7 +39,7 @@ public sealed class ConstraintErrorTests {
 
 	[Theory]
 	[InlineData("INSERT INTO Users VALUES (1)", typeof(AlreadyExistsException), typeof(AlreadyExistsException))]
-	[InlineData("INSERT INTO Orders VALUES (2, 99)", typeof(ConflictException), typeof(BadRequestException))]
+	[InlineData("INSERT INTO Orders VALUES (2, 99)", typeof(ConflictException), typeof(ConflictException))]
 	public async Task To_result_hides_the_database_text_and_keeps_the_exception(string sql, Type plain, Type generic) {
 		await using var conn = Open();
 		var ex = await CatchAsync(conn, sql);

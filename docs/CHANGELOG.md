@@ -8,6 +8,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — [SemVer](ht
 
 ## [Unreleased]
 
+### Breaking
+
+- Targets `net11.0` only. `net10.0` applications stay on 1.x. See [MIGRATION-v2.md](MIGRATION-v2.md).
+- Cancelling the caller's token throws `OperationCanceledException` from every method. `GetPagedAsync`, the
+  `Multiple*` methods, `ExecuteAsync` and `ExecuteTransactionAsync` returned it as a failed result.
+- `ToResult<T>()` returns `ConflictException` for a foreign key error, as `ToResult()` does.
+- `GetScalarAsync<T>` fails when the scalar is `NULL` and `T` is a value type. It returned the default value.
+
+### Changed
+
+- `Cirreum.Result` is on 3.0.0. `Result`, `Result<T>` and `Optional<T>` are union types there, and
+  `Optional<T>.Empty` is `None`.
+
 ## [1.0.16] - 2026-12-19
 
 ### Fixed

@@ -15,6 +15,10 @@ using System.Data;
 /// consistent result handling across data access layers.</remarks>
 public static class SqlConnectionExtensions {
 
+	// The caller cancelled. A timeout raised by something the operation called is an ordinary failure.
+	private static bool IsCancelled(Exception ex, CancellationToken cancellationToken) =>
+		ex is OperationCanceledException && cancellationToken.IsCancellationRequested;
+
 	// A server may have ended the transaction already, for example after a deadlock. The rollback then
 	// fails, and the failure the caller needs is the one that came before it. Disposing the transaction
 	// rolls back whatever is still open.
@@ -142,7 +146,7 @@ public static class SqlConnectionExtensions {
 		/// <remarks>
 		/// <para>
 		/// Use this method when a row may or may not exist and absence is not an error condition.
-		/// Returns <see cref="Optional{T}.Empty"/> if no row is found.
+		/// Returns <see cref="Optional{T}.None"/> if no row is found.
 		/// Fails if more than one row is returned.
 		/// </para>
 		/// <para>
@@ -183,7 +187,7 @@ public static class SqlConnectionExtensions {
 		/// <remarks>
 		/// <para>
 		/// Use this method when a row may or may not exist and absence is not an error condition.
-		/// Returns <see cref="Optional{T}.Empty"/> if no row is found.
+		/// Returns <see cref="Optional{T}.None"/> if no row is found.
 		/// Fails if more than one row is returned.
 		/// </para>
 		/// <para>
@@ -358,13 +362,13 @@ public static class SqlConnectionExtensions {
 			object? parameters,
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
-			var result = await conn.ExecuteScalarAsync<T>(
+			var result = await conn.ReadScalarAsync<T>(
 				sql,
 				parameters,
 				transaction: transaction,
 				cancellationToken: cancellationToken);
-			return result is not null
-				? Result.From(result)
+			return result.HasValue
+				? Result.From(result.Value)
 				: Result<T>.Fail(new InvalidOperationException("Scalar query returned null. Use ISNULL/COALESCE in SQL."));
 		}
 
@@ -879,7 +883,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(finalSql, mergedParams, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<PagedResult<T>>();
 			}
 
@@ -894,7 +898,7 @@ public static class SqlConnectionExtensions {
 						pageSize,
 						page
 					);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<PagedResult<T>>();
 				}
 			}
@@ -974,7 +978,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(finalSql, mergedParams, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<PagedResult<TModel>>();
 			}
 
@@ -989,7 +993,7 @@ public static class SqlConnectionExtensions {
 						pageSize,
 						page
 					);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<PagedResult<TModel>>();
 				}
 			}
@@ -2495,6 +2499,7 @@ public static class SqlConnectionExtensions {
 		/// A task that completes with the <see cref="Result"/> produced by <paramref name="action"/>.
 		/// Database exceptions are converted to appropriate failure results; all other exceptions are
 		/// captured and returned as <see cref="Result.Fail(Exception)"/>.
+		/// Cancelling <paramref name="cancellationToken"/> throws an <see cref="OperationCanceledException"/>.
 		/// </returns>
 		/// <remarks>
 		/// <para>
@@ -2513,7 +2518,7 @@ public static class SqlConnectionExtensions {
 
 			try {
 				return await action(context).ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult();
 			}
 		}
@@ -2534,6 +2539,7 @@ public static class SqlConnectionExtensions {
 		/// A task that completes with the <see cref="Result{T}"/> produced by <paramref name="action"/>.
 		/// Database exceptions are converted to appropriate failure results. Any other exception is
 		/// captured and returned as <see cref="Result.Fail{T}(Exception)"/>.
+		/// Cancelling <paramref name="cancellationToken"/> throws an <see cref="OperationCanceledException"/>.
 		/// </returns>
 		/// <remarks>
 		/// <para>
@@ -2552,7 +2558,7 @@ public static class SqlConnectionExtensions {
 
 			try {
 				return await action(context).ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<T>();
 			}
 		}
@@ -2576,6 +2582,7 @@ public static class SqlConnectionExtensions {
 		/// On success, the transaction is committed; otherwise it is rolled back.
 		/// Database exceptions are converted to appropriate failure results after rolling back.
 		/// Any other exception is captured and returned as <see cref="Result.Fail(Exception)"/> after rolling back.
+		/// Cancelling <paramref name="cancellationToken"/> throws an <see cref="OperationCanceledException"/>.
 		/// </returns>
 		/// <remarks>
 		/// <para>
@@ -2607,6 +2614,9 @@ public static class SqlConnectionExtensions {
 				}
 
 				return result;
+			} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+				TryRollback(transaction);
+				throw;
 			} catch (Exception ex) {
 				TryRollback(transaction);
 				return ex.ToResult();
@@ -2629,6 +2639,7 @@ public static class SqlConnectionExtensions {
 		/// On success, the transaction is committed; otherwise it is rolled back.
 		/// Database exceptions are converted to appropriate failure results after rolling back.
 		/// Any other exception is captured and returned as <see cref="Result.Fail{T}(Exception)"/> after rolling back.
+		/// Cancelling <paramref name="cancellationToken"/> throws an <see cref="OperationCanceledException"/>.
 		/// </returns>
 		/// <remarks>
 		/// <para>
@@ -2660,6 +2671,9 @@ public static class SqlConnectionExtensions {
 				}
 
 				return result;
+			} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+				TryRollback(transaction);
+				throw;
 			} catch (Exception ex) {
 				TryRollback(transaction);
 				return ex.ToResult<T>();
@@ -2716,7 +2730,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<T>();
 			}
 
@@ -2724,7 +2738,7 @@ public static class SqlConnectionExtensions {
 				T? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<T>();
 				}
 
@@ -2782,7 +2796,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<(T1, T2)>();
 			}
 
@@ -2790,7 +2804,7 @@ public static class SqlConnectionExtensions {
 				(T1, T2)? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<(T1, T2)>();
 				}
 
@@ -2850,7 +2864,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<(T1, T2, T3)>();
 			}
 
@@ -2858,7 +2872,7 @@ public static class SqlConnectionExtensions {
 				(T1, T2, T3)? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<(T1, T2, T3)>();
 				}
 
@@ -2914,7 +2928,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<Optional<T>>();
 			}
 
@@ -2922,7 +2936,7 @@ public static class SqlConnectionExtensions {
 				T? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<Optional<T>>();
 				}
 
@@ -2974,7 +2988,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<Optional<(T1, T2)>>();
 			}
 
@@ -2982,7 +2996,7 @@ public static class SqlConnectionExtensions {
 				(T1, T2)? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<Optional<(T1, T2)>>();
 				}
 
@@ -3038,7 +3052,7 @@ public static class SqlConnectionExtensions {
 				reader = await conn
 					.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<Optional<(T1, T2, T3)>>();
 			}
 
@@ -3046,7 +3060,7 @@ public static class SqlConnectionExtensions {
 				(T1, T2, T3)? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<Optional<(T1, T2, T3)>>();
 				}
 
@@ -3101,7 +3115,7 @@ public static class SqlConnectionExtensions {
 			try {
 				reader = await conn.QueryMultipleAsync(sql, parameters, transaction, cancellationToken)
 					.ConfigureAwait(false);
-			} catch (Exception ex) {
+			} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 				return ex.ToResult<IReadOnlyList<T>>();
 			}
 
@@ -3109,7 +3123,7 @@ public static class SqlConnectionExtensions {
 				IReadOnlyList<T>? result;
 				try {
 					result = await mapper(reader).ConfigureAwait(false);
-				} catch (Exception ex) {
+				} catch (Exception ex) when (!IsCancelled(ex, cancellationToken)) {
 					return ex.ToResult<IReadOnlyList<T>>();
 				}
 
