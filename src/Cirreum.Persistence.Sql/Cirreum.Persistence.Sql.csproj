@@ -7,7 +7,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Cirreum.Exceptions" Version="1.1.1" />
+		<PackageReference Include="Cirreum.Exceptions" Version="1.2.0" />
 		<PackageReference Include="Cirreum.Result" Version="2.0.1" />
 	</ItemGroup>
 

@@ -83,9 +83,9 @@ Constraint violation detection works automatically via reflection for:
 | Database | Provider Package | Unique Constraint | FK Violation |
 |----------|-----------------|-------------------|--------------|
 | SQL Server | `Microsoft.Data.SqlClient` | Error 2627, 2601 | Error 547 |
-| SQLite | `Microsoft.Data.Sqlite` | Extended 1555, 2067 | Extended 787 |
+| SQLite | `Microsoft.Data.Sqlite` | Extended 1555, 2067 | Extended 787, 1811 |
 | PostgreSQL | `Npgsql` | State 23505 | State 23503 |
-| MySQL | `MySql.Data` / `MySqlConnector` | Error 1062 | Error 1452 |
+| MySQL | `MySql.Data` / `MySqlConnector` | Error 1062 | Error 1216, 1217, 1451, 1452 |
 
 ## Quick Start
 

@@ -19,6 +19,9 @@ using System.Reflection;
 /// </remarks>
 public static class SqlExceptionExtensions {
 
+	private const string UniqueConstraintMessage = "Record already exists";
+	private const string ForeignKeyMessage = "The operation conflicts with a related record";
+
 	#region Unique Constraint Detection
 
 	/// <summary>
@@ -58,14 +61,19 @@ public static class SqlExceptionExtensions {
 			// SQL Server: error number 547 (FK violation)
 			"SqlException" => GetInt32Property(ex, "Number") == 547,
 
-			// SQLite: extended error code 787 (SQLITE_CONSTRAINT_FOREIGNKEY)
-			"SqliteException" => GetInt32Property(ex, "SqliteExtendedErrorCode") == 787,
+			// SQLite: extended error code 787 (SQLITE_CONSTRAINT_FOREIGNKEY). ON DELETE RESTRICT raises 1811
+			// (SQLITE_CONSTRAINT_TRIGGER) instead, which an application's own triggers raise too.
+			"SqliteException" => GetInt32Property(ex, "SqliteExtendedErrorCode") switch {
+				787 => true,
+				1811 => ex.Message.Contains("FOREIGN KEY constraint failed", StringComparison.Ordinal),
+				_ => false
+			},
 
 			// PostgreSQL: SQL state 23503 (foreign_key_violation)
 			"PostgresException" => GetStringProperty(ex, "SqlState") == "23503",
 
-			// MySQL: error number 1452 (ER_NO_REFERENCED_ROW_2)
-			"MySqlException" => GetInt32Property(ex, "Number") == 1452,
+			// MySQL: 1216 and 1452 (no referenced row), 1217 and 1451 (row is referenced)
+			"MySqlException" => GetInt32Property(ex, "Number") is 1216 or 1217 or 1451 or 1452,
 
 			_ => false
 		};
@@ -98,12 +106,12 @@ public static class SqlExceptionExtensions {
 		out Result result) {
 
 		if (ex.IsUniqueConstraintViolation()) {
-			result = Result.Fail(new AlreadyExistsException(uniqueConstraintMessage));
+			result = Result.Fail(new AlreadyExistsException(uniqueConstraintMessage, ex));
 			return true;
 		}
 
 		if (foreignKeyMessage is not null && ex.IsForeignKeyViolation()) {
-			result = Result.Fail(new BadRequestException(foreignKeyMessage));
+			result = Result.Fail(new BadRequestException(foreignKeyMessage, ex));
 			return true;
 		}
 
@@ -127,12 +135,12 @@ public static class SqlExceptionExtensions {
 		out Result<T> result) {
 
 		if (ex.IsUniqueConstraintViolation()) {
-			result = Result<T>.Fail(new AlreadyExistsException(uniqueConstraintMessage));
+			result = Result<T>.Fail(new AlreadyExistsException(uniqueConstraintMessage, ex));
 			return true;
 		}
 
 		if (foreignKeyMessage is not null && ex.IsForeignKeyViolation()) {
-			result = Result<T>.Fail(new BadRequestException(foreignKeyMessage));
+			result = Result<T>.Fail(new BadRequestException(foreignKeyMessage, ex));
 			return true;
 		}
 
@@ -154,7 +162,7 @@ public static class SqlExceptionExtensions {
 		out Result result) {
 
 		if (ex.IsForeignKeyViolation()) {
-			result = Result.Fail(new ConflictException(foreignKeyMessage));
+			result = Result.Fail(new ConflictException(foreignKeyMessage, ex));
 			return true;
 		}
 
@@ -177,7 +185,7 @@ public static class SqlExceptionExtensions {
 		out Result<T> result) {
 
 		if (ex.IsForeignKeyViolation()) {
-			result = Result<T>.Fail(new ConflictException(foreignKeyMessage));
+			result = Result<T>.Fail(new ConflictException(foreignKeyMessage, ex));
 			return true;
 		}
 
@@ -187,7 +195,8 @@ public static class SqlExceptionExtensions {
 
 	/// <summary>
 	/// Converts a database exception to an appropriate <see cref="Result"/> based on the error type.
-	/// Uses the exception's message for constraint violations.
+	/// For a constraint violation the message is general, because it can reach a client, and the database
+	/// exception is the inner exception.
 	/// </summary>
 	/// <param name="ex">The exception to convert.</param>
 	/// <returns>
@@ -198,17 +207,18 @@ public static class SqlExceptionExtensions {
 	/// </returns>
 	public static Result ToResult(this Exception ex) {
 		if (ex.IsUniqueConstraintViolation()) {
-			return Result.Fail(new AlreadyExistsException(ex.Message));
+			return Result.Fail(new AlreadyExistsException(UniqueConstraintMessage, ex));
 		}
 		if (ex.IsForeignKeyViolation()) {
-			return Result.Fail(new ConflictException(ex.Message));
+			return Result.Fail(new ConflictException(ForeignKeyMessage, ex));
 		}
 		return Result.Fail(ex);
 	}
 
 	/// <summary>
 	/// Converts a database exception to an appropriate <see cref="Result{T}"/> based on the error type.
-	/// Uses the exception's message for constraint violations.
+	/// For a constraint violation the message is general, because it can reach a client, and the database
+	/// exception is the inner exception.
 	/// </summary>
 	/// <typeparam name="T">The type of the value that would have been returned on success.</typeparam>
 	/// <param name="ex">The exception to convert.</param>
@@ -220,10 +230,10 @@ public static class SqlExceptionExtensions {
 	/// </returns>
 	public static Result<T> ToResult<T>(this Exception ex) {
 		if (ex.IsUniqueConstraintViolation()) {
-			return Result<T>.Fail(new AlreadyExistsException(ex.Message));
+			return Result<T>.Fail(new AlreadyExistsException(UniqueConstraintMessage, ex));
 		}
 		if (ex.IsForeignKeyViolation()) {
-			return Result<T>.Fail(new BadRequestException(ex.Message));
+			return Result<T>.Fail(new BadRequestException(ForeignKeyMessage, ex));
 		}
 		return Result.Fail<T>(ex);
 	}

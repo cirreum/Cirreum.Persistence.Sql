@@ -34,18 +34,41 @@ upgrade, a coordinated multi-repo rollout).
 
 ## Queued
 
-### `ToResult` puts the database's error text in the result
+### Behavior changes for 2.0
 
-- **SemVer:** Patch
-- **Trigger:** the next Persistence.Sql release, once `Cirreum.Exceptions` has constructors that take
-  an inner exception. Fix on .NET 10 and carry to the .NET 11 branch.
+- **SemVer:** Major
+- **Trigger:** the .NET 11 branch, before 2.0.0 GA.
 - **Noted:** 2026-12-19
 
-`ToResult()` and `ToResult<T>()` use the database's message for a constraint violation. A server sends
-that message to the client as `Detail`, and it can name the table, the constraint and the duplicate
-value. The original exception is also dropped, so logs lose it. The package's own calls are on reads,
-where a constraint violation is unlikely; an application calling either method on a write is exposed.
+- **Foreign key errors.** `ToResult()` returns `ConflictException` and `ToResult<T>()` returns
+  `BadRequestException`. Use `ConflictException` for both.
+- **Cancellation.** `QueryAnyAsync` and most reads throw `OperationCanceledException`; `GetPagedAsync`, the
+  `Multiple*` methods, `ExecuteAsync` and `ExecuteTransactionAsync` return it as a failed result. Always throw.
+- **`GetScalarAsync<int>` on NULL** returns `0`, although the method has an error for a null scalar.
 
-- Use a general message and keep the original exception as the inner exception.
-- The two overloads disagree on a foreign key violation: `ConflictException` from one and
-  `BadRequestException` from the other. Both are documented, so pick one at the next major.
+### SQL Server `CHECK` violations are reported as foreign key errors
+
+- **SemVer:** Minor
+- **Trigger:** a way to tell them apart that does not depend on the server's language.
+- **Noted:** 2026-12-19
+
+SQL Server uses error 547 for both, so a failed `CHECK` becomes "Referenced record does not exist". Known
+from the error's definition, not reproduced.
+
+### `MultipleGetAsync<int>` cannot see a missing row
+
+- **SemVer:** Minor
+- **Trigger:** the next change to `IMultipleResult`, which the SQLite and SQL Server packages implement.
+- **Noted:** 2026-12-19
+
+`ReadSingleOrDefaultAsync<int>` returns `0` for no row. 1.0.16 fixed this for the single-query methods; here
+the application's own function does the reading. Reading `int?` works today.
+
+### Paged, slice and cursor queries drop Dapper's `DynamicParameters`
+
+- **SemVer:** Minor
+- **Trigger:** an application that needs it.
+- **Noted:** 2026-12-19
+
+`ParameterHelper.ToDictionary` copies an object's properties, and a `DynamicParameters` keeps its values
+elsewhere. The query fails with a missing-parameter error. A dictionary works.

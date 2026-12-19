@@ -24,7 +24,7 @@ internal static class ParameterHelper {
 		}
 
 		// Always calculate and set Offset from page/pageSize
-		merged["Offset"] = (page - 1) * pageSize;
+		merged["Offset"] = CalculateOffset(pageSize, page);
 		return merged;
 	}
 
@@ -43,8 +43,36 @@ internal static class ParameterHelper {
 				nameof(parameters));
 		}
 
-		merged["Offset"] = (page - 1) * pageSize;
+		merged["Offset"] = CalculateOffset(pageSize, page);
 		return (merged, pageSize, page);
+	}
+
+	/// <summary>
+	/// Returns the error for a page that cannot exist, or <see langword="null"/> when both values are valid.
+	/// </summary>
+	public static ArgumentOutOfRangeException? ValidatePaging(int pageSize, int page) {
+		if (pageSize < 1) {
+			return new ArgumentOutOfRangeException(nameof(pageSize), pageSize, "Page size must be 1 or greater.");
+		}
+		if (page < 1) {
+			return new ArgumentOutOfRangeException(nameof(page), page, "Page number must be 1 or greater.");
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Returns the error for a negative slice or cursor size, or <see langword="null"/> when it is valid.
+	/// </summary>
+	public static ArgumentOutOfRangeException? ValidateSize(int pageSize) =>
+		pageSize < 0
+			? new ArgumentOutOfRangeException(nameof(pageSize), pageSize, "Page size cannot be negative.")
+			: null;
+
+	// The product of two ints can exceed an int. The offset stays an int where it fits, so its
+	// database type does not change.
+	private static object CalculateOffset(int pageSize, int page) {
+		var offset = ((long)page - 1) * pageSize;
+		return offset is >= int.MinValue and <= int.MaxValue ? (int)offset : offset;
 	}
 
 	public static Dictionary<string, object?> ToDictionary(object? parameters) {

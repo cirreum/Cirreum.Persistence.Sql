@@ -15,6 +15,17 @@ using System.Data;
 /// consistent result handling across data access layers.</remarks>
 public static class SqlConnectionExtensions {
 
+	// A server may have ended the transaction already, for example after a deadlock. The rollback then
+	// fails, and the failure the caller needs is the one that came before it. Disposing the transaction
+	// rolls back whatever is still open.
+	private static void TryRollback(IDbTransaction transaction) {
+		try {
+			transaction.Rollback();
+		} catch {
+			// The original failure is returned instead.
+		}
+	}
+
 	extension(ISqlConnection conn) {
 
 		#region GET
@@ -56,13 +67,13 @@ public static class SqlConnectionExtensions {
 			object key,
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
-			var result = await conn.QuerySingleOrDefaultAsync<T>(
+			var result = await conn.ReadSingleAsync<T>(
 				sql,
 				parameters,
 				transaction: transaction,
 				cancellationToken);
-			return result is not null
-				? Result.From(result)
+			return result.HasValue
+				? Result.From(result.Value)
 				: Result<T>.Fail(new NotFoundException(key));
 		}
 
@@ -108,15 +119,15 @@ public static class SqlConnectionExtensions {
 			Func<TData, TModel> mapper,
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
-			var result = await conn.QuerySingleOrDefaultAsync<TData>(
+			var result = await conn.ReadSingleAsync<TData>(
 				sql,
 				parameters,
 				transaction,
 				cancellationToken);
-			if (result is null) {
+			if (!result.HasValue) {
 				return Result<TModel>.Fail(new NotFoundException(key));
 			}
-			return mapper(result);
+			return mapper(result.Value);
 		}
 
 
@@ -207,12 +218,12 @@ public static class SqlConnectionExtensions {
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<T>(
+				var result = await conn.ReadSingleAsync<T>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
-				return Optional.From(result);
+				return result;
 			} catch (InvalidOperationException ex) when (ex.Message.Contains("Sequence contains more than one element")) {
 				return new InvalidOperationException("Query returned more than one row.", ex);
 			}
@@ -259,12 +270,12 @@ public static class SqlConnectionExtensions {
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
-				return Optional.From(result).Map(mapper);
+				return result.Map(mapper);
 			} catch (InvalidOperationException ex) when (ex.Message.Contains("Sequence contains more than one element")) {
 				return new InvalidOperationException("Query returned more than one row.", ex);
 			}
@@ -451,6 +462,9 @@ public static class SqlConnectionExtensions {
 		/// Use this method when you want the first matching row and don't care if multiple rows exist.
 		/// For strict single-row semantics where multiple rows is an error, use <see cref="GetOptionalAsync{T}(ISqlConnection, string, IDbTransaction?, CancellationToken)"/>.
 		/// </para>
+		/// <para>
+		/// For a value type such as <see cref="int"/>, every row the SQL returns is read, so limit it to one row.
+		/// </para>
 		/// </remarks>
 		/// <typeparam name="T">The type of the object to be returned from the query.</typeparam>
 		/// <param name="sql">The SQL query to execute.</param>
@@ -473,6 +487,9 @@ public static class SqlConnectionExtensions {
 		/// Use this method when you want the first matching row and don't care if multiple rows exist.
 		/// For strict single-row semantics where multiple rows is an error, use <see cref="GetOptionalAsync{T}(ISqlConnection, string, object?, IDbTransaction?, CancellationToken)"/>.
 		/// </para>
+		/// <para>
+		/// For a value type such as <see cref="int"/>, every row the SQL returns is read, so limit it to one row.
+		/// </para>
 		/// </remarks>
 		/// <typeparam name="T">The type of the object to be returned from the query.</typeparam>
 		/// <param name="sql">The SQL query to execute.</param>
@@ -486,12 +503,12 @@ public static class SqlConnectionExtensions {
 			object? parameters,
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
-			var result = await conn.QueryFirstOrDefaultAsync<T>(
+			var result = await conn.ReadFirstAsync<T>(
 				sql,
 				parameters,
 				transaction: transaction,
 				cancellationToken: cancellationToken);
-			return Optional.From(result);
+			return result;
 		}
 
 		/// <summary>
@@ -534,12 +551,12 @@ public static class SqlConnectionExtensions {
 			Func<TData, TModel> mapper,
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
-			var result = await conn.QueryFirstOrDefaultAsync<TData>(
+			var result = await conn.ReadFirstAsync<TData>(
 				sql,
 				parameters,
 				transaction: transaction,
 				cancellationToken: cancellationToken);
-			return Optional.From(result).Map(mapper);
+			return result.Map(mapper);
 		}
 
 		#endregion
@@ -853,6 +870,9 @@ public static class SqlConnectionExtensions {
 
 			var finalSql = SqlDialectHelper.AppendOffsetIfNeeded(sql, conn);
 			var (mergedParams, pageSize, page) = ParameterHelper.MergeWithPaging(parameters);
+			if (ParameterHelper.ValidatePaging(pageSize, page) is { } error) {
+				return Result<PagedResult<T>>.Fail(error);
+			}
 
 			IMultipleResult reader;
 			try {
@@ -945,6 +965,9 @@ public static class SqlConnectionExtensions {
 
 			var finalSql = SqlDialectHelper.AppendOffsetIfNeeded(sql, conn);
 			var (mergedParams, pageSize, page) = ParameterHelper.MergeWithPaging(parameters);
+			if (ParameterHelper.ValidatePaging(pageSize, page) is { } error) {
+				return Result<PagedResult<TModel>>.Fail(error);
+			}
 
 			IMultipleResult reader;
 			try {
@@ -1074,6 +1097,10 @@ public static class SqlConnectionExtensions {
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
 
+			if (ParameterHelper.ValidateSize(pageSize) is { } error) {
+				return Result<CursorResult<T>>.Fail(error);
+			}
+
 			var mergedParams = ParameterHelper.MergeWithPageSize(parameters, pageSize + 1);
 
 			var items = (await conn.QueryAsync<T>(
@@ -1201,6 +1228,10 @@ public static class SqlConnectionExtensions {
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
 
+			if (ParameterHelper.ValidateSize(pageSize) is { } error) {
+				return Result<CursorResult<TModel>>.Fail(error);
+			}
+
 			var mergedParams = ParameterHelper.MergeWithPageSize(parameters, pageSize + 1);
 
 			var data = (await conn.QueryAsync<TData>(
@@ -1320,6 +1351,10 @@ public static class SqlConnectionExtensions {
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
 
+			if (ParameterHelper.ValidateSize(pageSize) is { } error) {
+				return Result<SliceResult<T>>.Fail(error);
+			}
+
 			var mergedParams = ParameterHelper.MergeWithPageSize(parameters, pageSize + 1);
 
 			var items = (await conn.QueryAsync<T>(
@@ -1415,6 +1450,10 @@ public static class SqlConnectionExtensions {
 			Func<TData, TModel> mapper,
 			IDbTransaction? transaction = null,
 			CancellationToken cancellationToken = default) {
+
+			if (ParameterHelper.ValidateSize(pageSize) is { } error) {
+				return Result<SliceResult<TModel>>.Fail(error);
+			}
 
 			var mergedParams = ParameterHelper.MergeWithPageSize(parameters, pageSize + 1);
 
@@ -1884,14 +1923,14 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<T>(
+				var result = await conn.ReadSingleAsync<T>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return result is not null
-					? result
+				return result.HasValue
+					? result.Value
 					: Result.Fail<T>(new InvalidOperationException("Insert and select operation did not return a row."));
 			} catch (Exception ex) when (ex.TryToResult<T>(uniqueConstraintMessage, foreignKeyMessage, out var result)) {
 				return result;
@@ -1923,14 +1962,14 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return result is not null
-					? mapper(result)
+				return result.HasValue
+					? mapper(result.Value)
 					: Result.Fail<TModel>(new InvalidOperationException("Insert and select operation did not return a row."));
 			} catch (Exception ex) when (ex.TryToResult<TModel>(uniqueConstraintMessage, foreignKeyMessage, out var result)) {
 				return result;
@@ -1991,13 +2030,13 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return mapper(Optional.From(result));
+				return mapper(result);
 			} catch (Exception ex) when (ex.TryToResult<TModel>(uniqueConstraintMessage, foreignKeyMessage, out var result)) {
 				return result;
 			}
@@ -2060,14 +2099,14 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<T>(
+				var result = await conn.ReadSingleAsync<T>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return result is not null
-					? Result.From(result)
+				return result.HasValue
+					? Result.From(result.Value)
 					: Result<T>.Fail(new NotFoundException(key));
 			} catch (Exception ex) when (ex.TryToResult<T>(uniqueConstraintMessage, foreignKeyMessage, out var result)) {
 				return result;
@@ -2101,16 +2140,16 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				if (result is null) {
+				if (!result.HasValue) {
 					return Result<TModel>.Fail(new NotFoundException(key));
 				}
-				return mapper(result);
+				return mapper(result.Value);
 			} catch (Exception ex) when (ex.TryToResult<TModel>(uniqueConstraintMessage, foreignKeyMessage, out var result)) {
 				return result;
 			}
@@ -2147,13 +2186,13 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return mapper(Optional.From(result));
+				return mapper(result);
 			} catch (Exception ex) when (ex.TryToResult<TModel>(uniqueConstraintMessage, foreignKeyMessage, out var result)) {
 				return result;
 			}
@@ -2216,14 +2255,14 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<T>(
+				var result = await conn.ReadSingleAsync<T>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return result is not null
-					? Result.From(result)
+				return result.HasValue
+					? Result.From(result.Value)
 					: Result<T>.Fail(new NotFoundException(key));
 			} catch (Exception ex) when (ex.TryToDeleteResult(foreignKeyMessage, out var deleteResult)) {
 				return deleteResult.Error!;
@@ -2255,16 +2294,16 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				if (result is null) {
+				if (!result.HasValue) {
 					return Result<TModel>.Fail(new NotFoundException(key));
 				}
-				return mapper(result);
+				return mapper(result.Value);
 			} catch (Exception ex) when (ex.TryToDeleteResult(foreignKeyMessage, out var deleteResult)) {
 				return deleteResult.Error!;
 			}
@@ -2299,13 +2338,13 @@ public static class SqlConnectionExtensions {
 			CancellationToken cancellationToken = default) {
 
 			try {
-				var result = await conn.QuerySingleOrDefaultAsync<TData>(
+				var result = await conn.ReadSingleAsync<TData>(
 					sql,
 					parameters,
 					transaction: transaction,
 					cancellationToken: cancellationToken);
 
-				return mapper(Optional.From(result));
+				return mapper(result);
 			} catch (Exception ex) when (ex.TryToDeleteResult(foreignKeyMessage, out var deleteResult)) {
 				return deleteResult.Error!;
 			}
@@ -2564,12 +2603,12 @@ public static class SqlConnectionExtensions {
 				if (result.IsSuccess) {
 					transaction.Commit();
 				} else {
-					transaction.Rollback();
+					TryRollback(transaction);
 				}
 
 				return result;
 			} catch (Exception ex) {
-				transaction.Rollback();
+				TryRollback(transaction);
 				return ex.ToResult();
 			}
 		}
@@ -2617,12 +2656,12 @@ public static class SqlConnectionExtensions {
 				if (result.IsSuccess) {
 					transaction.Commit();
 				} else {
-					transaction.Rollback();
+					TryRollback(transaction);
 				}
 
 				return result;
 			} catch (Exception ex) {
-				transaction.Rollback();
+				TryRollback(transaction);
 				return ex.ToResult<T>();
 			}
 		}
